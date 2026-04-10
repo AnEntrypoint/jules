@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SESSIONS_FILE=".jules-sessions"
+PROMPT_STDIN=""
+
+_require_git() {
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    echo "ERROR: not a git repository. Jules requires a git repo with a GitHub remote." >&2
+    exit 1
+  fi
+}
+
+_read_prompt() {
+  local prompt="$1"
+  if [[ -z "$prompt" ]]; then
+    if [[ ! -t 0 ]]; then
+      prompt=$(cat)
+    fi
+  fi
+  if [[ -z "$prompt" ]]; then
+    echo "ERROR: prompt required as argument or stdin" >&2
+    exit 1
+  fi
+  echo "$prompt"
+}
+
+_save_session() {
+  local id="$1" prompt="$2"
+  echo "${id}	${prompt}" >> "$SESSIONS_FILE"
+}
+
+cmd_dispatch() {
+  local parallel=1
+  local repo_flag=""
+  local prompt=""
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --parallel) parallel="$2"; shift 2 ;;
+      --repo) repo_flag="--repo $2"; shift 2 ;;
+      *) prompt="$*"; break ;;
+    esac
+  done
+
+  _require_git
+  prompt=$(_read_prompt "$prompt")
+
+  if [[ "$parallel" -gt 1 ]]; then
+    local repo_arg="${repo_flag}"
+    for i in $(seq 1 "$parallel"); do
+      local out
+      out=$(echo "$prompt" | jules new $repo_arg 2>&1)
+      local id
+      id=$(echo "$out" | grep -oE '[0-9]{5,}' | head -1)
+      if [[ -z "$id" ]]; then
+        echo "ERROR: could not parse session ID from: $out" >&2
+        exit 1
+      fi
+      _save_session "$id" "$prompt"
+      echo "session: $id"
+    done
+  else
+    local out
+    out=$(echo "$prompt" | jules new ${repo_flag} 2>&1)
+    local id
+    id=$(echo "$out" | grep -oE '[0-9]{5,}' | head -1)
+    if [[ -z "$id" ]]; then
+      echo "ERROR: could not parse session ID from: $out" >&2
+      exit 1
+    fi
+    _save_session "$id" "$prompt"
+    echo "session: $id"
+  fi
+}
+
+cmd_list() {
+  if [[ ! -f "$SESSIONS_FILE" ]]; then
+    echo "no sessions"
+    return
+  fi
+  echo "ID	PROMPT"
+  cat "$SESSIONS_FILE"
+}
+
+cmd_pull() {
+  local id="${1:-}"
+  if [[ -z "$id" ]]; then
+    echo "ERROR: session ID required" >&2
+    exit 1
+  fi
+  jules remote pull --session "$id"
+}
+
+cmd_apply() {
+  local id="${1:-}"
+  if [[ -z "$id" ]]; then
+    echo "ERROR: session ID required" >&2
+    exit 1
+  fi
+  jules remote pull --session "$id" --apply
+}
+
+cmd_teleport() {
+  local id="${1:-}"
+  if [[ -z "$id" ]]; then
+    echo "ERROR: session ID required" >&2
+    exit 1
+  fi
+  jules teleport "$id"
+}
+
+cmd="${1:-}"
+shift || true
+
+case "$cmd" in
+  dispatch) cmd_dispatch "$@" ;;
+  list)     cmd_list ;;
+  pull)     cmd_pull "$@" ;;
+  apply)    cmd_apply "$@" ;;
+  teleport) cmd_teleport "$@" ;;
+  *)
+    echo "Usage: jules-run <command> [args]"
+    echo ""
+    echo "Commands:"
+    echo "  dispatch [--parallel N] [--repo owner/repo] <prompt>"
+    echo "  list"
+    echo "  pull <session-id>"
+    echo "  apply <session-id>"
+    echo "  teleport <session-id>"
+    exit 1
+    ;;
+esac
