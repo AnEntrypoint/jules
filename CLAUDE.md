@@ -53,3 +53,9 @@ Creates 3 independent Jules sessions for the same prompt. All session IDs are sa
 ## Session Storage
 
 `.jules-sessions` — tab-separated `ID\tPROMPT`, one per line. Excluded from git via `.gitignore`.
+
+## Non-Obvious Behaviors
+
+- `jules` npm package is a wrapper that downloads a Go binary to `%TEMP%/jules_tmp/jules.exe` on first run. If temp is cleared, it re-downloads silently on next invocation.
+- `dispatch` parses the session ID from `jules new` stdout using `grep -oE '[0-9]{5,}'`. If Jules outputs an ID shorter than 5 digits or changes format, parsing fails with a clear error.
+- `jules new` requires the CWD repo to have a GitHub remote configured — local-only git repos will not work even if git is initialized.
